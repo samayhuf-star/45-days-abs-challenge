@@ -10,8 +10,8 @@ import Purchases, {
 } from 'react-native-purchases';
 import {
   PLANS,
-  introTrialDays,
   packageMatchesPlan,
+  storeTrialDays,
   toDisplayPlan,
   type DisplayPlan,
   type PlanDef,
@@ -194,7 +194,7 @@ export async function loadPlans(): Promise<LivePlan[]> {
     const pkg = matched.get(def) ?? null;
     const product = pkg?.product ?? products.get(def.productId) ?? null;
     const hasLive = !!product;
-    const liveDays = product ? introTrialDays(product.introPrice) : null;
+    const liveDays = product ? storeTrialDays(product) : null;
     return {
       ...toDisplayPlan(def, product?.priceString, hasLive, liveDays, eligibility[def.productId] ?? null),
       productId: def.productId,

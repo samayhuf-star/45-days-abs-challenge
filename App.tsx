@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Video, ResizeMode } from 'expo-av';
-import { ONBOARDING_DONE_KEY, PAYWALL_PENDING_KEY, nextPhase, type AppPhase } from './lib/plans';
+import { ONBOARDING_DONE_KEY, PAYWALL_PENDING_KEY, nextPhase, onboardingFlagsBeforeRefresh, type AppPhase } from './lib/plans';
 import { initOneSignal } from './lib/onesignal';
 import { onEntitlementChange, refreshEntitlements } from './lib/purchases';
 import Onboarding from './screens/Onboarding';
@@ -207,7 +207,11 @@ export default function App() {
   };
 
   const finishOnboarding = async () => {
-    await AsyncStorage.setItem(ONBOARDING_DONE_KEY, 'yes');
+    // Persist the paywall flag before the store call. A kill during refresh must not skip it.
+    const flags = onboardingFlagsBeforeRefresh(isPro);
+    const pairs: [string, string][] = [[ONBOARDING_DONE_KEY, flags.onboarding]];
+    if (flags.paywallPending) pairs.push([PAYWALL_PENDING_KEY, 'yes']);
+    await AsyncStorage.multiSet(pairs);
     const pro = isPro || (await refreshEntitlements());
     setIsPro(pro);
     if (pro) {
@@ -215,7 +219,6 @@ export default function App() {
       setScreen('main');
       return;
     }
-    await AsyncStorage.setItem(PAYWALL_PENDING_KEY, 'yes');
     setScreen('paywall');
   };
 

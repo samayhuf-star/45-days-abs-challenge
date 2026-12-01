@@ -91,12 +91,60 @@ const UNIT_DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 36
 /** Free-trial length reported by the store, or null when the intro is missing or not free. */
 export function introTrialDays(intro: IntroPriceLike): number | null {
   if (!intro || intro.price !== 0) return null;
-  const per = UNIT_DAYS[(intro.periodUnit ?? '').toUpperCase()] ?? 0;
+  return periodToDays(intro.periodUnit, intro.periodNumberOfUnits, intro.cycles);
+}
+
+export type PhaseLike = {
+  billingPeriod?: { unit?: string | null; value?: number | null } | null;
+  billingCycleCount?: number | null;
+} | null | undefined;
+
+export type StoreTrialSource = {
+  introPrice?: IntroPriceLike;
+  /** Google Play default offer. Purchases use this option. */
+  defaultOption?: { freePhase?: PhaseLike } | null;
+  /** Other Play offers. Used only when the product has no default option yet. */
+  subscriptionOptions?: Array<{ freePhase?: PhaseLike } | null> | null;
+};
+
+function periodToDays(
+  unit: string | null | undefined,
+  units: number | null | undefined,
+  cycles: number | null | undefined,
+): number | null {
+  const per = UNIT_DAYS[(unit ?? '').toUpperCase()] ?? 0;
   if (!per) return null;
-  const units = intro.periodNumberOfUnits && intro.periodNumberOfUnits > 0 ? intro.periodNumberOfUnits : 1;
-  const cycles = intro.cycles && intro.cycles > 0 ? intro.cycles : 1;
-  const days = per * units * cycles;
+  const unitCount = units && units > 0 ? units : 1;
+  const cycleCount = cycles && cycles > 0 ? cycles : 1;
+  const days = per * unitCount * cycleCount;
   return days > 0 ? days : null;
+}
+
+/** Length of a Google Play free phase. freePhase is already the zero-price phase. */
+export function phaseTrialDays(phase: PhaseLike): number | null {
+  if (!phase?.billingPeriod) return null;
+  return periodToDays(phase.billingPeriod.unit, phase.billingPeriod.value, phase.billingCycleCount);
+}
+
+/**
+ * Trial length from a live store product.
+ * iOS reports it on introPrice. Google Play usually reports it on defaultOption.freePhase.
+ */
+export function storeTrialDays(product: StoreTrialSource | null | undefined): number | null {
+  if (!product) return null;
+  const fromIntro = introTrialDays(product.introPrice);
+  if (fromIntro) return fromIntro;
+  if (product.defaultOption) return phaseTrialDays(product.defaultOption.freePhase);
+  for (const option of product.subscriptionOptions ?? []) {
+    const days = phaseTrialDays(option?.freePhase);
+    if (days) return days;
+  }
+  return null;
+}
+
+/** Flags that must be saved before any store call, so a kill cannot skip the paywall. */
+export function onboardingFlagsBeforeRefresh(alreadyPro: boolean): { onboarding: 'yes'; paywallPending: boolean } {
+  return { onboarding: 'yes', paywallPending: !alreadyPro };
 }
 
 export function resolveTrialDays(input: {

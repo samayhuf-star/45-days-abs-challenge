@@ -7,6 +7,9 @@ import {
   purchaseSummary,
   introTrialDays,
   nextPhase,
+  onboardingFlagsBeforeRefresh,
+  phaseTrialDays,
+  storeTrialDays,
   packageMatchesPlan,
   planDetail,
   purchaseDisclosure,
@@ -89,6 +92,44 @@ test('intro price parser only counts a free trial', () => {
   assert.equal(introTrialDays({ price: 0, periodUnit: 'WEEK', periodNumberOfUnits: 1, cycles: 1 }), 7);
   assert.equal(introTrialDays({ price: 1.99, periodUnit: 'WEEK', periodNumberOfUnits: 1, cycles: 1 }), null);
   assert.equal(introTrialDays(null), null);
+});
+
+test('Google Play free phase counts when introPrice is missing', () => {
+  const weeklyFree = {
+    billingPeriod: { unit: 'WEEK', value: 1 },
+    billingCycleCount: 1,
+  };
+  assert.equal(phaseTrialDays(weeklyFree), 7);
+  const product = {
+    introPrice: null,
+    defaultOption: { freePhase: weeklyFree },
+    subscriptionOptions: [{ freePhase: { billingPeriod: { unit: 'DAY', value: 3 }, billingCycleCount: 1 } }],
+  };
+  assert.equal(storeTrialDays(product), 7);
+  assert.equal(
+    storeTrialDays({
+      introPrice: null,
+      defaultOption: { freePhase: null },
+      subscriptionOptions: [{ freePhase: weeklyFree }],
+    }),
+    null,
+  );
+  assert.equal(
+    storeTrialDays({
+      introPrice: null,
+      defaultOption: null,
+      subscriptionOptions: [{ freePhase: { billingPeriod: { unit: 'DAY', value: 7 }, billingCycleCount: null } }],
+    }),
+    7,
+  );
+  const shown = toDisplayPlan(PLANS[0], '₹249.00', true, storeTrialDays(product), null);
+  assert.equal(shown.trialDays, 7);
+  assert.match(planDetail(shown), /7-day free trial, then ₹249.00\/week/);
+});
+
+test('onboarding marks the paywall pending before a store refresh for non-Pro users', () => {
+  assert.deepEqual(onboardingFlagsBeforeRefresh(false), { onboarding: 'yes', paywallPending: true });
+  assert.deepEqual(onboardingFlagsBeforeRefresh(true), { onboarding: 'yes', paywallPending: false });
 });
 
 test('packages map by product id, RevenueCat package id, and package type', () => {
