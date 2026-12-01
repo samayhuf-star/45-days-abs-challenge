@@ -24,8 +24,9 @@ FEATURES
 - Full 45-day progressive workout plan
 - Daily streak counter
 - Visual progress calendar
-- All data stays on your device
-- No accounts, no ads, no subscriptions
+- All workout progress stays on your device
+- No accounts and no ads
+- Optional Pro unlocks form videos. Weekly, Monthly, and Yearly include a 7-day free trial, then $2.99/week, $5.99/month, or $29.99/year. Lifetime is $39.99 once.
 
 Just open the app, do today’s workout, and mark it complete. Consistency is the only requirement.
 

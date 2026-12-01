@@ -15,6 +15,11 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Video, ResizeMode } from 'expo-av';
+import { ONBOARDING_DONE_KEY, PAYWALL_PENDING_KEY, nextPhase, type AppPhase } from './lib/plans';
+import { initOneSignal } from './lib/onesignal';
+import { onEntitlementChange, refreshEntitlements } from './lib/purchases';
+import Onboarding from './screens/Onboarding';
+import Paywall from './screens/Paywall';
 
 const { width } = Dimensions.get('window');
 const TOTAL_DAYS = 45;
@@ -130,7 +135,9 @@ export default function App() {
   const [currentDay, setCurrentDay] = useState(1);
   const [completedDays, setCompletedDays] = useState<number[]>([]);
   const [streak, setStreak] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [screen, setScreen] = useState<'boot' | AppPhase>('boot');
+  const [showPaywall, setShowPaywall] = useState(false);
+  const [isPro, setIsPro] = useState(false);
   const [restSeconds, setRestSeconds] = useState(0);
   const [restActive, setRestActive] = useState(false);
   const [activeVideo, setActiveVideo] = useState<any>(null);
@@ -140,9 +147,32 @@ export default function App() {
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    loadProgress();
-    loadTheme();
+    let alive = true;
+    initOneSignal();
+    const unsubscribe = onEntitlementChange((pro) => {
+      if (alive) setIsPro(pro);
+    });
+    (async () => {
+      await Promise.all([loadProgress(), loadTheme()]);
+      const [onboarding, pending, pro] = await Promise.all([
+        AsyncStorage.getItem(ONBOARDING_DONE_KEY),
+        AsyncStorage.getItem(PAYWALL_PENDING_KEY),
+        refreshEntitlements(),
+      ]);
+      if (!alive) return;
+      setIsPro(pro);
+      const next = nextPhase({
+        onboardingDone: onboarding === 'yes',
+        paywallPending: pending === 'yes',
+        isPro: pro,
+      });
+      if (pro) await AsyncStorage.removeItem(PAYWALL_PENDING_KEY).catch(() => {});
+      if (!alive) return;
+      setScreen(next);
+    })();
     return () => {
+      alive = false;
+      unsubscribe();
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
@@ -173,9 +203,26 @@ export default function App() {
       }
     } catch (e) {
       console.log('Load error', e);
-    } finally {
-      setLoading(false);
     }
+  };
+
+  const finishOnboarding = async () => {
+    await AsyncStorage.setItem(ONBOARDING_DONE_KEY, 'yes');
+    const pro = isPro || (await refreshEntitlements());
+    setIsPro(pro);
+    if (pro) {
+      await AsyncStorage.removeItem(PAYWALL_PENDING_KEY);
+      setScreen('main');
+      return;
+    }
+    await AsyncStorage.setItem(PAYWALL_PENDING_KEY, 'yes');
+    setScreen('paywall');
+  };
+
+  const closePaywall = async () => {
+    await AsyncStorage.removeItem(PAYWALL_PENDING_KEY);
+    setShowPaywall(false);
+    setScreen('main');
   };
 
   const saveProgress = async (newCompleted: number[], newCurrent: number, newStreak: number) => {
@@ -277,11 +324,23 @@ export default function App() {
     border: isDark ? '#334155' : '#E2E8F0',
   };
 
-  if (loading) {
+  const theme = { ...colors, accent, isDark };
+
+  if (screen === 'boot') {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
         <Text style={[styles.loadingText, { color: colors.text }]}>Loading...</Text>
       </SafeAreaView>
+    );
+  }
+
+  if (screen === 'onboarding') {
+    return <Onboarding colors={theme} onDone={finishOnboarding} />;
+  }
+
+  if (screen === 'paywall' || showPaywall) {
+    return (
+      <Paywall colors={theme} isPro={isPro} onClose={closePaywall} onProChange={setIsPro} />
     );
   }
 
@@ -294,6 +353,14 @@ export default function App() {
             <Text style={[styles.headerTitle, { color: colors.text }]}>45 Days Abs Challenge</Text>
             <Text style={[styles.headerSubtitle, { color: colors.sub }]}>Practical. Progressive. Sustainable.</Text>
           </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={isPro ? 'Pro is active' : 'View Pro plans'}
+            onPress={() => setShowPaywall(true)}
+            style={styles.proButton}
+          >
+            <Text style={[styles.proButtonText, { color: accent }]}>{isPro ? 'PRO' : 'Go Pro'}</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => {
               const next = !isDark;
@@ -409,14 +476,22 @@ export default function App() {
               <View key={i} style={[styles.exerciseCard, { backgroundColor: isDark ? '#0F172A' : '#F1F5F9', borderColor: colors.border }]}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.exerciseTitle, { color: colors.text }]}>{ex}</Text>
-                  <Text style={[styles.exerciseSub, { color: colors.sub }]}>Tap to watch form</Text>
+                  <Text style={[styles.exerciseSub, { color: colors.sub }]}>
+                    {isPro ? 'Tap to watch form' : 'Form video is part of Pro'}
+                  </Text>
                 </View>
                 {videoSource && (
                   <TouchableOpacity
-                    style={[styles.watchBtn, { backgroundColor: accent }]}
-                    onPress={() => setActiveVideo(videoSource)}
+                    style={[styles.watchBtn, { backgroundColor: isPro ? accent : 'transparent', borderWidth: isPro ? 0 : 1, borderColor: accent }]}
+                    onPress={() => {
+                      if (!isPro) {
+                        setShowPaywall(true);
+                        return;
+                      }
+                      setActiveVideo(videoSource);
+                    }}
                   >
-                    <Text style={styles.watchBtnText}>▶ Form</Text>
+                    <Text style={[styles.watchBtnText, !isPro && { color: accent }]}>{isPro ? '▶ Form' : 'Pro'}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -520,6 +595,8 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 26, fontWeight: '800' },
   headerSubtitle: { fontSize: 13, marginTop: 2 },
   themeToggle: { padding: 8 },
+  proButton: { paddingHorizontal: 10, paddingVertical: 8 },
+  proButtonText: { fontSize: 13, fontWeight: '800' },
   accentRow: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginBottom: 8 },
   accentDot: { width: 28, height: 28, borderRadius: 14 },
   accentDotActive: { borderWidth: 3, borderColor: '#fff' },
