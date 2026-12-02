@@ -27,10 +27,20 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "plugins": [
+      [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production",
+          "disableLocation": true
+        }
+      ]
+    ],
     "extra": {
       "eas": {
         "projectId": "39a19fc6-2a0f-4fa8-abba-0c4ca5792f4b"
-      }
+      },
+      "oneSignalAppId": "PENDING"
     }
   }
 }
