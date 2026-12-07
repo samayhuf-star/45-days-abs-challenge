@@ -37,8 +37,13 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - name: Capture
         run: |
+          set -euo pipefail
+          export PATH="$HOME/.maestro/bin:$PATH"
+          command -v maestro
+          maestro --version || true
           APP=$(find "$GITHUB_WORKSPACE/ios-build/Build/Products" -path '*iphonesimulator/*.app' -maxdepth 2 | head -1)
           echo "APP=$APP"
+          test -n "$APP"
           xcrun simctl list devicetypes | grep -i iphone
           qa/submit/capture.sh "iPhone SE (3rd generation)" se "$APP"
           qa/submit/capture.sh "iPhone 17 Pro Max" promax69 "$APP"
