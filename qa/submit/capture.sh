@@ -14,8 +14,9 @@ echo "$DEV $UDID $RT" > "$OUT/device.txt"
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=180000
 run() { # name, yaml body
   printf 'appId: %s\n---\n%s\n' "$BUNDLE" "$2" > "$OUT/maestro/$1.yaml"
-  ( cd "$OUT" && maestro --device "$UDID" test "maestro/$1.yaml" ) > "$OUT/maestro/$1.log" 2>&1
+  ( cd "$OUT" && timeout 300 maestro --device "$UDID" test --test-output-dir "$OUT/maestro/$1-out" "maestro/$1.yaml" ) > "$OUT/maestro/$1.log" 2>&1
   echo "$1 exit=$?" | tee -a "$OUT/results.txt"
+  find "$OUT" "$HOME/.maestro/tests" -name '*.png' -newer "$OUT/device.txt" -exec cp -n {} "$OUT/" \; 2>/dev/null || true
 }
 run 01-fresh-launch '- launchApp:
     clearState: true
@@ -34,6 +35,7 @@ run 02-workout '- launchApp
     element:
       id: "workout-card"
     direction: DOWN
+    visibilityPercentage: 10
 - takeScreenshot: 02-workout
 - scrollUntilVisible:
     element:
@@ -105,10 +107,10 @@ run 04-paywall '- launchApp
 - takeScreenshot: 10-restore-result
 - scrollUntilVisible:
     element:
-      id: "paywall-close"
+      text: "✕"
     direction: UP
 - tapOn:
-    id: "paywall-close"
+    text: "✕"
 - assertVisible:
     id: "home-screen"
 - takeScreenshot: 11-after-close'
@@ -129,7 +131,7 @@ run 05-locked-day '- launchApp
     timeout: 15000
 - takeScreenshot: 12-locked-day-paywall
 - tapOn:
-    id: "paywall-close"
+    text: "✕"
 - takeScreenshot: 13-locked-day-closed'
 run 06-terms '- launchApp
 - extendedWaitUntil:

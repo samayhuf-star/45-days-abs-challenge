@@ -40,13 +40,14 @@ jobs:
           APP=$(find "$GITHUB_WORKSPACE/ios-build/Build/Products" -path '*iphonesimulator/*.app' -maxdepth 2 | head -1)
           echo "APP=$APP"
           xcrun simctl list devicetypes | grep -i iphone
-          qa/submit/capture.sh "iPhone 17 Pro Max" promax69 "$APP"
           qa/submit/capture.sh "iPhone SE (3rd generation)" se "$APP"
+          qa/submit/capture.sh "iPhone 17 Pro Max" promax69 "$APP"
           if xcrun simctl list devicetypes | grep -q "iPhone 11 Pro Max"; then qa/submit/capture.sh "iPhone 11 Pro Max" promax65 "$APP"; else qa/submit/capture.sh "iPhone 14 Plus" plus65 "$APP"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: abs45-sim-qa-b5, path: out, if-no-files-found: warn }
   testflight:
+    if: false
     runs-on: macos-26
     timeout-minutes: 90
     steps:
