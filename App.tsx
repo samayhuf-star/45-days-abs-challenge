@@ -443,7 +443,7 @@ function AppInner() {
                     </TouchableOpacity>
                   </View>
                 ) : (
-                  <TouchableOpacity
+                  <TouchableOpacity testID="start-rest"
                     style={[styles.timerStartBtn, { borderColor: accent }]}
                     onPress={() => startRestTimer(defaultRest)}
                   >
@@ -517,7 +517,7 @@ function AppInner() {
           ) : null}
         </View>
 
-        <TouchableOpacity style={styles.resetButton} onPress={resetProgress}>
+        <TouchableOpacity testID="reset-progress" style={styles.resetButton} onPress={resetProgress}>
           <Text style={[styles.resetButtonText, { color: colors.sub }]}>Reset Progress</Text>
         </TouchableOpacity>
       </ScrollView>

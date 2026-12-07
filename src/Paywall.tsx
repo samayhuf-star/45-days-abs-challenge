@@ -13,6 +13,12 @@ type Props = {
 
 const PLANS: { id: ProductId; name: string; length: string; detail: (price: string) => string }[] = [
   {
+    id: PRODUCT_IDS.weekly,
+    name: 'Weekly',
+    length: '1 week',
+    detail: (price) => `7-day free trial, then ${price} billed every week`,
+  },
+  {
     id: PRODUCT_IDS.monthly,
     name: 'Monthly',
     length: '1 month',
@@ -40,8 +46,15 @@ export function Paywall({ visible, onClose, openLink, accent, colors }: Props) {
       <ScrollView testID="paywall-screen" style={[styles.wrap, { backgroundColor: colors.bg }]} contentContainerStyle={styles.content}>
         <View style={styles.top}>
           <Text style={[styles.title, { color: colors.text }]}>Unlock Pro</Text>
-          <TouchableOpacity testID="paywall-close" onPress={onClose} style={styles.closeBtn}>
-            <Text style={[styles.closeText, { color: colors.sub }]}>Close</Text>
+          <TouchableOpacity
+            testID="paywall-close"
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            onPress={onClose}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={styles.closeBtn}
+          >
+            <Text style={[styles.closeText, { color: colors.text }]}>✕</Text>
           </TouchableOpacity>
         </View>
         <Text style={[styles.lead, { color: colors.sub }]}>
@@ -54,7 +67,7 @@ export function Paywall({ visible, onClose, openLink, accent, colors }: Props) {
           return (
             <Pressable
               key={plan.id}
-              testID={`paywall-${plan.id === PRODUCT_IDS.monthly ? 'monthly' : plan.id === PRODUCT_IDS.yearly ? 'yearly' : 'lifetime'}`}
+              testID={`paywall-${plan.id === PRODUCT_IDS.weekly ? 'weekly' : plan.id === PRODUCT_IDS.monthly ? 'monthly' : plan.id === PRODUCT_IDS.yearly ? 'yearly' : 'lifetime'}`}
               onPress={() => iap.setSelectedId(plan.id)}
               style={[
                 styles.plan,
@@ -72,10 +85,8 @@ export function Paywall({ visible, onClose, openLink, accent, colors }: Props) {
         })}
 
         <Text style={[styles.legal, { color: colors.sub }]}>
-          Monthly is $2.99 every month after a 7-day free trial. Yearly is $19.99 every year after a 7-day free trial.
-          Lifetime is $39.99 once, with no trial. A subscription renews automatically unless you cancel at least 24 hours
-          before the trial or the current period ends. Payment is charged to your Apple Account when you confirm the
-          purchase. The account is charged for renewal within 24 hours before the period ends.
+          {`Weekly is ${iap.priceLabel(PRODUCT_IDS.weekly)} every week, Monthly is ${iap.priceLabel(PRODUCT_IDS.monthly)} every month, and Yearly is ${iap.priceLabel(PRODUCT_IDS.yearly)} every year, each after a 7-day free trial. Lifetime is ${iap.priceLabel(PRODUCT_IDS.lifetime)} once, with no trial. A subscription renews automatically unless you cancel at least 24 hours before the trial or the current period ends. Payment is charged to your Apple Account when you confirm the `}
+          {`purchase. The account is charged for renewal within 24 hours before the period ends.`}
         </Text>
 
         <View style={styles.links}>
@@ -120,8 +131,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 },
   top: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   title: { flex: 1, fontSize: 26, fontWeight: '800' },
-  closeBtn: { padding: 8 },
-  closeText: { fontSize: 16, fontWeight: '600' },
+  closeBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  closeText: { fontSize: 24, fontWeight: '700' },
   lead: { fontSize: 14, lineHeight: 20, marginBottom: 16 },
   plan: { flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderRadius: 14, padding: 14, marginBottom: 10 },
   planName: { fontSize: 17, fontWeight: '700' },

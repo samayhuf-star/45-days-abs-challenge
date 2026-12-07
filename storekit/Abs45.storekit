@@ -40,6 +40,31 @@
           "displayPrice": "2.99",
           "familyShareable": false,
           "groupNumber": 1,
+          "internalID": "3B0C1E52-5D6A-4C1E-9F4B-6A1D2E3F4A5B",
+          "introductoryOffer": {
+            "displayPrice": "0",
+            "internalID": "9C2D3E4F-5A6B-4C7D-8E9F-0A1B2C3D4E5F",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
+          "localizations": [
+            {
+              "description": "Weekly Pro with a 7-day free trial",
+              "displayName": "Weekly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.momentum.abs45.weekly",
+          "recurringSubscriptionPeriod": "P1W",
+          "referenceName": "Weekly",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5.99",
+          "familyShareable": false,
+          "groupNumber": 1,
           "internalID": "514439B8-552D-4484-B3EA-BE80A8B40D6C",
           "introductoryOffer": {
             "displayPrice": "0",
@@ -62,7 +87,7 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "19.99",
+          "displayPrice": "29.99",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "6E5309E6-8CCE-40A0-9731-995B47694C81",

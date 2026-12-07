@@ -1,0 +1,122 @@
+# Build 5 for 45 Days Abs on free GitHub-hosted Macs. No EAS cloud.
+# Job "sim": Release simulator build, Maestro QA + screenshots on SE / 6.9" / 6.5".
+# Job "testflight": signed archive uploaded to App Store Connect (TestFlight only, not a review submission).
+name: submit-prep 1.0 b5
+on:
+  push:
+    branches: ['abs45/1.0-b5']
+  workflow_dispatch:
+env:
+  EXPO_NO_TELEMETRY: "1"
+  CI: "1"
+jobs:
+  sim:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          for v in 26.6 26.5 26.4.1 26.4; do if [ -d /Applications/Xcode_$v.app ]; then sudo xcode-select -s /Applications/Xcode_$v.app; break; fi; done
+          xcodebuild -version
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo prebuild -p ios --non-interactive
+      - name: Build Release for simulator
+        run: |
+          set -euo pipefail
+          cd ios; WS=$(ls -d *.xcworkspace | head -1); SCHEME=$(basename "$WS" .xcworkspace)
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$GITHUB_WORKSPACE/ios-build" \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 20
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Capture
+        run: |
+          APP=$(find "$GITHUB_WORKSPACE/ios-build/Build/Products" -path '*iphonesimulator/*.app' -maxdepth 2 | head -1)
+          echo "APP=$APP"
+          xcrun simctl list devicetypes | grep -i iphone
+          qa/submit/capture.sh "iPhone 17 Pro Max" promax69 "$APP"
+          qa/submit/capture.sh "iPhone SE (3rd generation)" se "$APP"
+          if xcrun simctl list devicetypes | grep -q "iPhone 11 Pro Max"; then qa/submit/capture.sh "iPhone 11 Pro Max" promax65 "$APP"; else qa/submit/capture.sh "iPhone 14 Plus" plus65 "$APP"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: abs45-sim-qa-b5, path: out, if-no-files-found: warn }
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          for v in 26.6 26.5 26.4.1 26.4; do if [ -d /Applications/Xcode_$v.app ]; then sudo xcode-select -s /Applications/Xcode_$v.app; break; fi; done
+          xcodebuild -version
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx expo prebuild -p ios --non-interactive
+      - name: Install signing
+        env:
+          P12: ${{ secrets.IOS_DIST_P12_B64 }}
+          P12PASS: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          PROF: ${{ secrets.IOS_PROFILE_B64 }}
+          ASCKEY: ${{ secrets.ASC_KEY_P8_B64 }}
+        run: |
+          set -euo pipefail
+          KC=$RUNNER_TEMP/sign.keychain-db; KP=$(uuidgen)
+          echo "$P12" | base64 --decode > $RUNNER_TEMP/d.p12
+          security create-keychain -p "$KP" $KC; security set-keychain-settings -lut 21600 $KC; security unlock-keychain -p "$KP" $KC
+          security import $RUNNER_TEMP/d.p12 -P "$(printf %s "$P12PASS" | tr -d '\r\n')" -A -t cert -f pkcs12 -k $KC
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" $KC >/dev/null
+          security list-keychain -d user -s $KC $(security list-keychains -d user | tr -d '"')
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$PROF" | base64 --decode > $RUNNER_TEMP/p.mobileprovision
+          UUID=$(security cms -D -i $RUNNER_TEMP/p.mobileprovision | plutil -extract UUID raw -)
+          cp $RUNNER_TEMP/p.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          echo "PROFILE_UUID=$UUID" >> $GITHUB_ENV
+          mkdir -p "$HOME/.appstoreconnect/private_keys"; echo "$ASCKEY" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_UPYX6H6PG8.p8"
+          security find-identity -v -p codesigning $KC
+      - name: Manual signing on the app target only
+        run: |
+          cd ios; PROJ=$(ls -d *.xcodeproj | head -1)
+          ruby -e '
+            require "xcodeproj"; p=Xcodeproj::Project.open(ARGV[0])
+            p.targets.each { |t| next unless t.product_type=="com.apple.product-type.application"
+              t.build_configurations.each { |c| s=c.build_settings
+                s["CODE_SIGN_STYLE"]="Manual"; s["DEVELOPMENT_TEAM"]="PGLT2QZX88"; s["CODE_SIGN_IDENTITY"]="Apple Distribution"
+                s["PROVISIONING_PROFILE_SPECIFIER"]=ENV["PROFILE_UUID"]; s["CURRENT_PROJECT_VERSION"]="5" } }
+            p.save' "$PROJ"
+      - name: Archive
+        run: |
+          set -euo pipefail
+          cd ios; WS=$(ls -d *.xcworkspace | head -1); SCHEME=$(basename "$WS" .xcworkspace)
+          xcodebuild archive -workspace "$WS" -scheme "$SCHEME" -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath $RUNNER_TEMP/app.xcarchive > $RUNNER_TEMP/archive.log 2>&1 || { grep -E "error:" $RUNNER_TEMP/archive.log | sort -u | head -40; tail -n 60 $RUNNER_TEMP/archive.log; exit 1; }
+          tail -n 5 $RUNNER_TEMP/archive.log
+          /usr/libexec/PlistBuddy -c "Print :ApplicationProperties" $RUNNER_TEMP/app.xcarchive/Info.plist
+      - name: Export and upload
+        run: |
+          set -euo pipefail
+          cat > $RUNNER_TEMP/eo.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>PGLT2QZX88</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict><key>com.momentum.abs45</key><string>${PROFILE_UUID}</string></dict>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/app.xcarchive -exportOptionsPlist $RUNNER_TEMP/eo.plist -exportPath $RUNNER_TEMP/export | tail -n 20
+          IPA=$(ls $RUNNER_TEMP/export/*.ipa); ls -la "$IPA"
+          xcrun altool --upload-app --type ios -f "$IPA" --apiKey UPYX6H6PG8 --apiIssuer c0c1fcaf-fffc-4623-ab2f-5e2c41779bf5 2>&1 | tail -n 30
+      - name: Cleanup
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect" $RUNNER_TEMP/d.p12; security delete-keychain $RUNNER_TEMP/sign.keychain-db || true
