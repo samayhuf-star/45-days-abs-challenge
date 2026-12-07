@@ -117,16 +117,18 @@ run 03-progress '- launchApp
     id: "mark-complete"
 - takeScreenshot: 05-complete-alert
 - tapOn: "OK"
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       id: "progress-section"
-    direction: DOWN
+    direction: UP
+    visibilityPercentage: 10
 - takeScreenshot: 06-progress
 - scrollUntilVisible:
     element:
       id: "nutrition-section"
     direction: DOWN
-    optional: true
+    visibilityPercentage: 10
 - takeScreenshot: 07-nutrition'
 run 04-paywall '- launchApp
 - extendedWaitUntil:
@@ -157,12 +159,9 @@ run 04-paywall '- launchApp
 - tapOn:
     text: "Cancel"
     optional: true
-- scrollUntilVisible:
-    element:
-      text: "✕"
-    direction: UP
+- waitForAnimationToEnd
 - tapOn:
-    text: "✕"
+    id: "paywall-close"
 - assertVisible:
     id: "home-screen"
 - takeScreenshot: 11-after-close'
@@ -186,7 +185,9 @@ run 05-locked-day '- launchApp
     timeout: 15000
 - takeScreenshot: 12-locked-day-paywall
 - tapOn:
-    text: "✕"
+    id: "paywall-close"
+- assertVisible:
+    id: "home-screen"
 - takeScreenshot: 13-locked-day-closed'
 run 06-terms '- launchApp
 - extendedWaitUntil:

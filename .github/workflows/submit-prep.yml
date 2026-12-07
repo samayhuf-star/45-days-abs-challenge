@@ -45,9 +45,18 @@ jobs:
           echo "APP=$APP"
           test -n "$APP"
           xcrun simctl list devicetypes | grep -i iphone
-          qa/submit/capture.sh "iPhone SE (3rd generation)" se "$APP"
-          qa/submit/capture.sh "iPhone 17 Pro Max" promax69 "$APP"
-          if xcrun simctl list devicetypes | grep -q "iPhone 11 Pro Max"; then qa/submit/capture.sh "iPhone 11 Pro Max" promax65 "$APP"; else qa/submit/capture.sh "iPhone 14 Plus" plus65 "$APP"; fi
+          se_rc=0; qa/submit/capture.sh "iPhone SE (3rd generation)" se "$APP" || se_rc=$?
+          pm_rc=0; qa/submit/capture.sh "iPhone 17 Pro Max" promax69 "$APP" || pm_rc=$?
+          p65_rc=0
+          if xcrun simctl list devicetypes | grep -q "iPhone 11 Pro Max"; then
+            qa/submit/capture.sh "iPhone 11 Pro Max" promax65 "$APP" || p65_rc=$?
+          else
+            qa/submit/capture.sh "iPhone 14 Plus" plus65 "$APP" || p65_rc=$?
+          fi
+          echo "capture exits se=$se_rc promax69=$pm_rc size65=$p65_rc"
+          if [ "$se_rc" -ne 0 ] || [ "$pm_rc" -ne 0 ] || [ "$p65_rc" -ne 0 ]; then
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: abs45-sim-qa-b5, path: out, if-no-files-found: warn }
