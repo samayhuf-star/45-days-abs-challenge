@@ -1,23 +1,38 @@
 {
   "cli": {
-    "version": ">= 12.0.0"
+    "version": ">= 12.0.0",
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "808a7f43-3549-44f2-bb33-901030db1942"
+      }
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "808a7f43-3549-44f2-bb33-901030db1942"
+      }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "808a7f43-3549-44f2-bb33-901030db1942"
       }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6834676005",
+        "appleTeamId": "PGLT2QZX88"
+      }
+    }
   }
 }

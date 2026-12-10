@@ -10,10 +10,13 @@
       "backgroundColor": "#0A0E17"
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.momentum.abs45",
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": []
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -34,13 +37,15 @@
           "mode": "production",
           "disableLocation": true
         }
-      ]
+      ],
+      "expo-video"
     ],
     "extra": {
       "eas": {
         "projectId": "39a19fc6-2a0f-4fa8-abba-0c4ca5792f4b"
       },
       "oneSignalAppId": "808a7f43-3549-44f2-bb33-901030db1942"
-    }
+    },
+    "owner": "krosz"
   }
 }
