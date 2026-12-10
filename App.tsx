@@ -14,12 +14,14 @@ import {
   Easing,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Video, ResizeMode } from 'expo-av';
-import { ONBOARDING_DONE_KEY, PAYWALL_PENDING_KEY, nextPhase, onboardingFlagsBeforeRefresh, type AppPhase } from './lib/plans';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { ONBOARDING_ANSWERS_KEY, ONBOARDING_DONE_KEY, PAYWALL_PENDING_KEY, nextPhase, onboardingFlagsBeforeRefresh, type AppPhase } from './lib/plans';
 import { initOneSignal } from './lib/onesignal';
-import { onEntitlementChange, refreshEntitlements } from './lib/purchases';
+import { onEntitlementChange, refreshEntitlements, showPaywall } from './lib/purchases';
 import Onboarding from './screens/Onboarding';
-import Paywall from './screens/Paywall';
+import Settings from './screens/Settings';
+import { PaywallHost } from './lib/PaywallHost';
+import { personalize, type Answers } from './lib/personalize';
 
 const { width } = Dimensions.get('window');
 const TOTAL_DAYS = 45;
@@ -131,12 +133,22 @@ function estimateSets(exercises: string[]): number {
   }, 0);
 }
 
+function FormVideo({ source }: { source: any }) {
+  const player = useVideoPlayer(source, (p) => {
+    p.loop = true;
+    p.play();
+  });
+  return <VideoView player={player} style={{ width: '100%', aspectRatio: 1 }} nativeControls contentFit="contain" />;
+}
+
 export default function App() {
   const [currentDay, setCurrentDay] = useState(1);
   const [completedDays, setCompletedDays] = useState<number[]>([]);
   const [streak, setStreak] = useState(0);
   const [screen, setScreen] = useState<'boot' | AppPhase>('boot');
-  const [showPaywall, setShowPaywall] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [answers, setAnswers] = useState<Answers>({});
+  const openPaywall = async (upgrade = false) => setIsPro(await showPaywall(upgrade));
   const [isPro, setIsPro] = useState(false);
   const [restSeconds, setRestSeconds] = useState(0);
   const [restActive, setRestActive] = useState(false);
@@ -153,7 +165,7 @@ export default function App() {
       if (alive) setIsPro(pro);
     });
     (async () => {
-      await Promise.all([loadProgress(), loadTheme()]);
+      await Promise.all([loadProgress(), loadTheme(), loadAnswers()]);
       const [onboarding, pending, pro] = await Promise.all([
         AsyncStorage.getItem(ONBOARDING_DONE_KEY),
         AsyncStorage.getItem(PAYWALL_PENDING_KEY),
@@ -176,6 +188,13 @@ export default function App() {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
+
+  const loadAnswers = async () => {
+    try {
+      const raw = await AsyncStorage.getItem(ONBOARDING_ANSWERS_KEY);
+      if (raw) setAnswers(JSON.parse(raw));
+    } catch {}
+  };
 
   const loadTheme = async () => {
     try {
@@ -206,7 +225,17 @@ export default function App() {
     }
   };
 
+  // RevenueCat paywall right after onboarding; closing it opens the free plan.
+  useEffect(() => {
+    if (screen !== 'paywall') return;
+    (async () => {
+      await openPaywall();
+      await closePaywall();
+    })();
+  }, [screen]);
+
   const finishOnboarding = async () => {
+    await loadAnswers();
     // Persist the paywall flag before the store call. A kill during refresh must not skip it.
     const flags = onboardingFlagsBeforeRefresh(isPro);
     const pairs: [string, string][] = [[ONBOARDING_DONE_KEY, flags.onboarding]];
@@ -224,7 +253,6 @@ export default function App() {
 
   const closePaywall = async () => {
     await AsyncStorage.removeItem(PAYWALL_PENDING_KEY);
-    setShowPaywall(false);
     setScreen('main');
   };
 
@@ -329,7 +357,15 @@ export default function App() {
 
   const theme = { ...colors, accent, isDark };
 
-  if (screen === 'boot') {
+  return (
+    <>
+      {renderScreen()}
+      <PaywallHost />
+    </>
+  );
+
+  function renderScreen() {
+  if (screen === 'boot' || screen === 'paywall') {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
         <Text style={[styles.loadingText, { color: colors.text }]}>Loading...</Text>
@@ -341,10 +377,8 @@ export default function App() {
     return <Onboarding colors={theme} onDone={finishOnboarding} />;
   }
 
-  if (screen === 'paywall' || showPaywall) {
-    return (
-      <Paywall colors={theme} isPro={isPro} onClose={closePaywall} onProChange={setIsPro} />
-    );
+  if (showSettings) {
+    return <Settings colors={theme} isPro={isPro} onProChange={setIsPro} onBack={() => setShowSettings(false)} />;
   }
 
   return (
@@ -354,12 +388,12 @@ export default function App() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.headerTitle, { color: colors.text }]}>45 Days Abs Challenge</Text>
-            <Text style={[styles.headerSubtitle, { color: colors.sub }]}>Practical. Progressive. Sustainable.</Text>
+            <Text style={[styles.headerSubtitle, { color: colors.sub }]}>{answers.name ? `${answers.name}, ${answers.goal ? answers.goal.toLowerCase() : 'day by day'}` : 'Practical. Progressive. Sustainable.'}</Text>
           </View>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={isPro ? 'Pro is active' : 'View Pro plans'}
-            onPress={() => setShowPaywall(true)}
+            onPress={() => (isPro ? setShowSettings(true) : openPaywall())}
             style={styles.proButton}
           >
             <Text style={[styles.proButtonText, { color: accent }]}>{isPro ? 'PRO' : 'Go Pro'}</Text>
@@ -473,7 +507,7 @@ export default function App() {
           <Text style={[styles.workoutMeta, { color: colors.sub }]}>⏱ {todayWorkout.duration}  •  Rest {todayWorkout.rest}</Text>
           {todayWorkout.notes ? <Text style={[styles.workoutNotes, { color: '#F59E0B' }]}>{todayWorkout.notes}</Text> : null}
 
-          {todayWorkout.exercises.map((ex, i) => {
+          {personalize(todayWorkout.exercises, answers).map((ex, i) => {
             const videoSource = getVideoUrl(ex);
             return (
               <View key={i} style={[styles.exerciseCard, { backgroundColor: isDark ? '#0F172A' : '#F1F5F9', borderColor: colors.border }]}>
@@ -488,7 +522,7 @@ export default function App() {
                     style={[styles.watchBtn, { backgroundColor: isPro ? accent : 'transparent', borderWidth: isPro ? 0 : 1, borderColor: accent }]}
                     onPress={() => {
                       if (!isPro) {
-                        setShowPaywall(true);
+                        openPaywall();
                         return;
                       }
                       setActiveVideo(videoSource);
@@ -575,13 +609,9 @@ export default function App() {
 
       {activeVideo && (
         <View style={styles.videoModal}>
-          <Video
-            source={activeVideo}
-            style={styles.video}
-            useNativeControls
-            resizeMode={ResizeMode.CONTAIN}
-            shouldPlay
-          />
+          <View style={styles.video}>
+            <FormVideo source={activeVideo} />
+          </View>
           <TouchableOpacity style={[styles.closeVideo, { backgroundColor: accent }]} onPress={() => setActiveVideo(null)}>
             <Text style={styles.closeVideoText}>Close</Text>
           </TouchableOpacity>
@@ -589,6 +619,7 @@ export default function App() {
       )}
     </SafeAreaView>
   );
+}
 }
 
 const styles = StyleSheet.create({

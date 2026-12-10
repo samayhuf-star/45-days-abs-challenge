@@ -269,3 +269,32 @@ export async function manageSubscription(): Promise<void> {
     logErr('manageSubscription', e);
   }
 }
+
+// RevenueCat's own paywall (lib/PaywallHost). Offering "default" (new users): weekly, monthly,
+// annual with a 7-day free trial. Offering "upgrade" (Settings, paying users only): adds lifetime.
+export const UPGRADE_OFFERING = 'upgrade';
+export async function showPaywall(upgrade = false): Promise<boolean> {
+  const { showPaywallModal } = await import('./PaywallHost');
+  let offering: any;
+  if (await initIAP()) {
+    try {
+      const o = await Purchases.getOfferings();
+      offering = upgrade ? o.all[UPGRADE_OFFERING] ?? o.current : o.current;
+    } catch (e) {
+      logErr('getOfferings', e);
+    }
+  }
+  try { await showPaywallModal(offering ?? undefined); } catch { /* ignore */ }
+  return refreshEntitlements();
+}
+
+/** True when the active unlock is the one-time lifetime purchase (no expiry). */
+export async function hasLifetime(): Promise<boolean> {
+  if (!(await initIAP())) return false;
+  try {
+    const active = (await Purchases.getCustomerInfo()).entitlements.active;
+    return Object.values(active).some((e) => !e.expirationDate);
+  } catch {
+    return false;
+  }
+}
