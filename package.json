@@ -4,16 +4,22 @@
   "main": "index.ts",
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.1.0",
+    "@react-native-firebase/analytics": "^27.2.0",
+    "@react-native-firebase/app": "^27.2.0",
+    "@react-native-firebase/remote-config": "^27.2.0",
     "expo": "~58.0.23",
+    "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",
+    "expo-iap": "^6.7.3",
+    "expo-notifications": "~58.1.9",
     "expo-status-bar": "~58.0.4",
+    "expo-tracking-transparency": "~58.1.0",
     "expo-video": "~58.0.14",
     "onesignal-expo-plugin": "^2.8.1",
     "react": "19.3.0",
     "react-native": "0.88.1",
-    "react-native-onesignal": "^5.6.0",
-    "react-native-purchases": "^11.1.1",
-    "react-native-purchases-ui": "^11.1.1"
+    "react-native-google-mobile-ads": "^17.6.0",
+    "react-native-onesignal": "^5.6.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -27,7 +33,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node --experimental-strip-types --experimental-default-type=module --test lib/plans.test.ts lib/personalize.test.ts"
+    "test": "node --experimental-strip-types --experimental-default-type=module --test lib/plans.test.ts lib/personalize.test.ts lib/adGate.test.ts lib/paywallTriggers.test.ts lib/notificationPlan.test.ts"
   },
   "private": true
 }

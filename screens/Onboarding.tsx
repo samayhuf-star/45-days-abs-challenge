@@ -10,6 +10,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { ONBOARDING_ANSWERS_KEY } from '../lib/plans';
+import { requestLocalPermission, saveTrainHour, trainHourFromAnswer } from '../lib/notifications';
 import { requestPushPermission } from '../lib/onesignal';
 import { levelFactor, nameError } from '../lib/personalize';
 import { TextInput } from 'react-native';
@@ -96,6 +97,7 @@ export default function Onboarding({ colors, onDone }: Props) {
     if (busy) return;
     setBusy(true);
     try {
+      await saveTrainHour(trainHourFromAnswer(answers.trainTime));
       await AsyncStorage.setItem(ONBOARDING_ANSWERS_KEY, JSON.stringify({ ...answers, name: name.trim() }));
     } catch {
       // Answers are optional. Onboarding can still finish.
@@ -107,7 +109,10 @@ export default function Onboarding({ colors, onDone }: Props) {
   const setReminders = async (on: boolean) => {
     if (busy) return;
     setAnswers((prev) => ({ ...prev, reminders: on ? 'yes' : 'no' }));
-    if (on) await requestPushPermission();
+    if (on) {
+      await requestLocalPermission();
+      await requestPushPermission();
+    }
     setIndex(index + 1);
   };
 

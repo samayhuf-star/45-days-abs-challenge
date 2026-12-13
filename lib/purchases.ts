@@ -1,58 +1,28 @@
 import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Purchases, {
-  INTRO_ELIGIBILITY_STATUS,
-  PRODUCT_CATEGORY,
-  PURCHASES_ERROR_CODE,
-  type CustomerInfo,
-  type PurchasesPackage,
-  type PurchasesStoreProduct,
-} from 'react-native-purchases';
-import {
-  PLANS,
-  packageMatchesPlan,
-  storeTrialDays,
-  toDisplayPlan,
-  type DisplayPlan,
-  type PlanDef,
-  type TrialEligibility,
-} from './plans';
+import { PLANS, introTrialDays, toDisplayPlan, type DisplayPlan } from './plans';
+import { LIFETIME_ID, SUBSCRIPTION_IDS, hasProEntitlement, ownsLifetime } from './entitlement';
+import { trackPurchaseCompleted, trackPurchaseRestored, trackPurchaseStarted } from './analytics';
 
-// RevenueCat mapping for the four plans. Prices shown in the paywall fall back to the
-// USD amounts in lib/plans.ts until the store returns a localized priceString.
-// Public SDK keys: EXPO_PUBLIC_RC_IOS_KEY / EXPO_PUBLIC_RC_ANDROID_KEY.
-// Any active entitlement counts as Pro (the entitlement id can be "pro" or another name).
+// Native StoreKit 2 through expo-iap. No third-party purchase backend.
+// Prices shown in the paywall fall back to the USD amounts in lib/plans.ts until StoreKit
+// returns a localized displayPrice. Pro = owning any of the four product ids (subscription active
+// or the non-consumable lifetime).
 
-export type LivePlan = DisplayPlan & {
-  productId: string;
-  pkg: PurchasesPackage | null;
-  storeProduct: PurchasesStoreProduct | null;
-};
-
+export type LivePlan = DisplayPlan & { productId: string };
 export type BuyResult = 'purchased' | 'cancelled' | 'pending' | 'unavailable' | 'error';
 
 const PRO_CACHE_KEY = '@abs_challenge_pro';
-let configured = false;
 const listeners = new Set<(isPro: boolean) => void>();
-
 const emit = (isPro: boolean) => listeners.forEach((cb) => cb(isPro));
 
-function isPremium(info: CustomerInfo | null | undefined): boolean {
-  return !!info && Object.keys(info.entitlements.active).length > 0;
-}
-
-function apiKey(): string | undefined {
-  const raw = Platform.OS === 'android'
-    ? process.env.EXPO_PUBLIC_RC_ANDROID_KEY
-    : process.env.EXPO_PUBLIC_RC_IOS_KEY;
-  const key = (raw ?? '').trim();
-  if (!key || key.toUpperCase() === 'PENDING') return undefined;
-  return key;
-}
+type Iap = typeof import('expo-iap');
+let connecting: Promise<Iap | null> | null = null;
+let connected: Iap | null = null;
+let pendingBuy: { productId: string; resolve: (r: BuyResult) => void } | null = null;
 
 function logErr(action: string, e: unknown) {
-  const err = e as { code?: unknown; message?: string };
-  console.log('[abs-iap]', `${action} failed`, { code: err?.code, message: err?.message });
+  console.log('[abs-iap]', `${action} failed`, (e as { message?: string })?.message);
 }
 
 async function readCachedPro(): Promise<boolean> {
@@ -67,191 +37,166 @@ async function writeCachedPro(isPro: boolean): Promise<void> {
   try {
     await AsyncStorage.setItem(PRO_CACHE_KEY, isPro ? 'yes' : 'no');
   } catch {
-    // Cache is a convenience for the next launch. The store result still stands.
+    // The cache only helps the next cold start. The store result still stands.
   }
 }
 
 export function fallbackPlans(): LivePlan[] {
-  return PLANS.map((def) => ({
-    ...toDisplayPlan(def, null, false, null, null),
-    productId: def.productId,
-    pkg: null,
-    storeProduct: null,
-  }));
+  return PLANS.map((def) => ({ ...toDisplayPlan(def, null, false, null, null), productId: def.productId }));
 }
 
-export async function initIAP(): Promise<boolean> {
-  if (configured) return true;
-  if (Platform.OS === 'web') return false;
-  const key = apiKey();
-  if (!key) return false;
+async function ownedProductIds(iap: Iap): Promise<string[]> {
+  const purchases = await iap.getAvailablePurchases();
+  return (purchases ?? []).map((p) => p.productId);
+}
+
+async function computePro(iap: Iap): Promise<boolean> {
   try {
-    Purchases.configure({ apiKey: key });
-    Purchases.addCustomerInfoUpdateListener((info) => {
-      const pro = isPremium(info);
-      writeCachedPro(pro);
-      emit(pro);
-    });
-    configured = true;
-    return true;
+    if (await iap.hasActiveSubscriptions(SUBSCRIPTION_IDS)) return true;
   } catch (e) {
-    logErr('configure', e);
-    return false;
+    logErr('hasActiveSubscriptions', e);
   }
+  return hasProEntitlement(await ownedProductIds(iap));
 }
 
-function takePackage(packages: PurchasesPackage[], def: PlanDef): PurchasesPackage | undefined {
-  // Product id wins, then the RevenueCat package identifier, then the standard package type.
-  const byProduct = packages.findIndex((pkg) => pkg.product?.identifier === def.productId);
-  if (byProduct >= 0) return packages.splice(byProduct, 1)[0];
-  const byPackageId = packages.findIndex((pkg) =>
-    def.packageIds.some((id) => id.toLowerCase() === pkg.identifier.trim().toLowerCase()),
-  );
-  if (byPackageId >= 0) return packages.splice(byPackageId, 1)[0];
-  const byType = packages.findIndex((pkg) => {
-    const productId = pkg.product?.identifier ?? '';
-    const belongsToOtherPlan = PLANS.some((other) => other.productId === productId && other.kind !== def.kind);
-    if (belongsToOtherPlan) return false;
-    return packageMatchesPlan(def, '', productId, pkg.packageType);
-  });
-  if (byType >= 0) return packages.splice(byType, 1)[0];
-  return undefined;
+async function setPro(pro: boolean): Promise<boolean> {
+  await writeCachedPro(pro);
+  emit(pro);
+  return pro;
 }
 
-function eligibilityFromStatus(status: number | undefined): TrialEligibility {
-  if (status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_INELIGIBLE) return 'ineligible';
-  if (status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_NO_INTRO_OFFER_EXISTS) return 'none';
-  if (status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE) return 'eligible';
-  return 'unknown';
-}
-
-async function loadEligibility(productIds: string[]): Promise<Record<string, TrialEligibility>> {
-  const result: Record<string, TrialEligibility> = {};
-  if (Platform.OS !== 'ios' || productIds.length === 0) return result;
-  try {
-    const map = await Purchases.checkTrialOrIntroductoryPriceEligibility(productIds);
-    for (const id of productIds) {
-      result[id] = eligibilityFromStatus(map?.[id]?.status);
+/** Connect to StoreKit once and attach purchase listeners. Returns null on web / failure. */
+export function initIAP(): Promise<Iap | null> {
+  if (Platform.OS === 'web') return Promise.resolve(null);
+  if (connected) return Promise.resolve(connected);
+  if (connecting) return connecting;
+  connecting = (async () => {
+    try {
+      const iap = await import('expo-iap');
+      if (!(await iap.initConnection())) return null;
+      iap.purchaseUpdatedListener((purchase) => {
+        void (async () => {
+          try {
+            await iap.finishTransaction({ purchase, isConsumable: false });
+          } catch (e) {
+            logErr('finishTransaction', e);
+          }
+          const owns = hasProEntitlement([purchase.productId]);
+          const pro = owns || (await computePro(iap).catch(() => false));
+          await setPro(pro);
+          if (pendingBuy && pendingBuy.productId === purchase.productId) {
+            pendingBuy.resolve(pro ? 'purchased' : 'error');
+            pendingBuy = null;
+          }
+        })();
+      });
+      iap.purchaseErrorListener((err) => {
+        if (!pendingBuy) return;
+        const code = String((err as { code?: unknown })?.code ?? '');
+        pendingBuy.resolve(/cancel/i.test(code) ? 'cancelled' : /defer|pending/i.test(code) ? 'pending' : 'error');
+        pendingBuy = null;
+      });
+      connected = iap;
+      return iap;
+    } catch (e) {
+      logErr('initConnection', e);
+      return null;
+    } finally {
+      connecting = null;
     }
-  } catch (e) {
-    logErr('checkTrialEligibility', e);
-  }
-  return result;
+  })();
+  return connecting;
 }
 
 export async function loadPlans(): Promise<LivePlan[]> {
-  if (!(await initIAP())) return fallbackPlans();
-
-  const pool: PurchasesPackage[] = [];
+  const iap = await initIAP();
+  if (!iap) return fallbackPlans();
   try {
-    const offerings = await Purchases.getOfferings();
-    const seen = new Set<PurchasesPackage>();
-    const add = (list: PurchasesPackage[] | undefined) => {
-      for (const pkg of list ?? []) {
-        if (seen.has(pkg)) continue;
-        seen.add(pkg);
-        pool.push(pkg);
+    const [subs, life] = await Promise.all([
+      iap.fetchProducts({ skus: SUBSCRIPTION_IDS, type: 'subs' }),
+      iap.fetchProducts({ skus: [LIFETIME_ID], type: 'in-app' }),
+    ]);
+    const byId = new Map<string, any>();
+    for (const p of [...(subs ?? []), ...(life ?? [])]) byId.set(p.id, p);
+    return PLANS.map((def) => {
+      const product = byId.get(def.productId);
+      let liveDays: number | null = null;
+      if (product && def.kind !== 'lifetime' && product.introductoryPricePaymentModeIOS === 'free-trial') {
+        liveDays = introTrialDays({
+          price: 0,
+          periodUnit: product.introductoryPriceSubscriptionPeriodIOS,
+          periodNumberOfUnits: Number(product.introductoryPriceNumberOfPeriodsIOS) || 1,
+          cycles: 1,
+        });
       }
-    };
-    add(offerings.current?.availablePackages);
-    for (const offering of Object.values(offerings.all ?? {})) add(offering.availablePackages);
+      return {
+        ...toDisplayPlan(def, product?.displayPrice, !!product, liveDays, null),
+        productId: def.productId,
+      };
+    });
   } catch (e) {
-    logErr('getOfferings', e);
+    logErr('fetchProducts', e);
+    return fallbackPlans();
   }
-
-  const matched = new Map<PlanDef, PurchasesPackage>();
-  const remaining = [...pool];
-  for (const def of PLANS) {
-    const pkg = takePackage(remaining, def);
-    if (pkg) matched.set(def, pkg);
-  }
-
-  const products = new Map<string, PurchasesStoreProduct>();
-  for (const pkg of matched.values()) {
-    if (pkg.product?.identifier) products.set(pkg.product.identifier, pkg.product);
-  }
-
-  const missing = PLANS.filter((def) => !matched.has(def));
-  if (missing.length) {
-    try {
-      const subIds = missing.filter((def) => def.kind !== 'lifetime').map((def) => def.productId);
-      const lifeIds = missing.filter((def) => def.kind === 'lifetime').map((def) => def.productId);
-      const [subs, life] = await Promise.all([
-        subIds.length ? Purchases.getProducts(subIds, PRODUCT_CATEGORY.SUBSCRIPTION) : Promise.resolve([]),
-        lifeIds.length ? Purchases.getProducts(lifeIds, PRODUCT_CATEGORY.NON_SUBSCRIPTION) : Promise.resolve([]),
-      ]);
-      for (const product of [...subs, ...life]) products.set(product.identifier, product);
-    } catch (e) {
-      logErr('getProducts', e);
-    }
-  }
-
-  const eligibility = await loadEligibility(
-    PLANS.filter((def) => def.kind !== 'lifetime').map((def) => def.productId),
-  );
-
-  return PLANS.map((def) => {
-    const pkg = matched.get(def) ?? null;
-    const product = pkg?.product ?? products.get(def.productId) ?? null;
-    const hasLive = !!product;
-    const liveDays = product ? storeTrialDays(product) : null;
-    return {
-      ...toDisplayPlan(def, product?.priceString, hasLive, liveDays, eligibility[def.productId] ?? null),
-      productId: def.productId,
-      pkg,
-      storeProduct: product,
-    };
-  });
 }
 
 export async function refreshEntitlements(): Promise<boolean> {
   const cached = await readCachedPro();
-  if (!(await initIAP())) return cached;
+  const iap = await initIAP();
+  if (!iap) return cached;
   try {
-    const pro = isPremium(await Purchases.getCustomerInfo());
-    await writeCachedPro(pro);
-    emit(pro);
-    return pro;
+    return await setPro(await computePro(iap));
   } catch (e) {
-    logErr('getCustomerInfo', e);
+    logErr('refreshEntitlements', e);
     return cached;
   }
 }
 
 export function onEntitlementChange(cb: (isPro: boolean) => void): () => void {
   listeners.add(cb);
-  return () => listeners.delete(cb);
+  return () => {
+    listeners.delete(cb);
+  };
 }
 
 export async function buy(plan: LivePlan): Promise<BuyResult> {
-  if (!(await initIAP())) return 'unavailable';
-  if (!plan.pkg && !plan.storeProduct) return 'unavailable';
-  try {
-    const result = plan.pkg
-      ? await Purchases.purchasePackage(plan.pkg)
-      : await Purchases.purchaseStoreProduct(plan.storeProduct!);
-    const pro = isPremium(result.customerInfo);
-    await writeCachedPro(pro);
-    emit(pro);
-    return pro ? 'purchased' : 'error';
-  } catch (e) {
-    const err = e as { userCancelled?: boolean; code?: string };
-    if (err?.userCancelled || err?.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return 'cancelled';
-    if (err?.code === PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR) return 'pending';
-    if (err?.code === PURCHASES_ERROR_CODE.PRODUCT_ALREADY_PURCHASED_ERROR) {
-      return (await refreshEntitlements()) ? 'purchased' : 'error';
-    }
-    logErr('purchase', e);
-    return 'error';
-  }
+  const iap = await initIAP();
+  if (!iap) return 'unavailable';
+  trackPurchaseStarted(plan.productId);
+  const type = plan.kind === 'lifetime' ? 'in-app' : 'subs';
+  const result = await new Promise<BuyResult>((resolve) => {
+    const timer = setTimeout(() => {
+      if (pendingBuy) {
+        pendingBuy = null;
+        resolve('error');
+      }
+    }, 180_000);
+    pendingBuy = {
+      productId: plan.productId,
+      resolve: (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      },
+    };
+    iap
+      .requestPurchase({ type, request: { apple: { sku: plan.productId }, google: { skus: [plan.productId] } } })
+      .catch((e) => {
+        logErr('requestPurchase', e);
+        pendingBuy?.resolve('error');
+        pendingBuy = null;
+      });
+  });
+  if (result === 'purchased') trackPurchaseCompleted(plan.productId);
+  return result;
 }
 
 export async function restore(): Promise<'restored' | 'none' | 'unavailable'> {
-  if (!(await initIAP())) return 'unavailable';
+  const iap = await initIAP();
+  if (!iap) return 'unavailable';
   try {
-    const pro = isPremium(await Purchases.restorePurchases());
-    await writeCachedPro(pro);
-    emit(pro);
+    await iap.restorePurchases();
+    const pro = await setPro(await computePro(iap));
+    if (pro) trackPurchaseRestored();
     return pro ? 'restored' : 'none';
   } catch (e) {
     logErr('restore', e);
@@ -260,41 +205,36 @@ export async function restore(): Promise<'restored' | 'none' | 'unavailable'> {
 }
 
 export async function manageSubscription(): Promise<void> {
-  const url = Platform.OS === 'android'
-    ? 'https://play.google.com/store/account/subscriptions'
-    : 'https://apps.apple.com/account/subscriptions';
   try {
-    await Linking.openURL(url);
+    const iap = await initIAP();
+    if (iap && Platform.OS === 'ios') {
+      await iap.showManageSubscriptionsIOS();
+      return;
+    }
   } catch (e) {
     logErr('manageSubscription', e);
   }
-}
-
-// RevenueCat's own paywall (lib/PaywallHost). Offering "default" (new users): weekly, monthly,
-// annual with a 7-day free trial. Offering "upgrade" (Settings, paying users only): adds lifetime.
-export const UPGRADE_OFFERING = 'upgrade';
-export async function showPaywall(upgrade = false): Promise<boolean> {
-  const { showPaywallModal } = await import('./PaywallHost');
-  let offering: any;
-  if (await initIAP()) {
-    try {
-      const o = await Purchases.getOfferings();
-      offering = upgrade ? o.all[UPGRADE_OFFERING] ?? o.current : o.current;
-    } catch (e) {
-      logErr('getOfferings', e);
-    }
-  }
-  try { await showPaywallModal(offering ?? undefined); } catch { /* ignore */ }
-  return refreshEntitlements();
+  Linking.openURL('https://apps.apple.com/account/subscriptions').catch(() => {});
 }
 
 /** True when the active unlock is the one-time lifetime purchase (no expiry). */
 export async function hasLifetime(): Promise<boolean> {
-  if (!(await initIAP())) return false;
+  const iap = await initIAP();
+  if (!iap) return false;
   try {
-    const active = (await Purchases.getCustomerInfo()).entitlements.active;
-    return Object.values(active).some((e) => !e.expirationDate);
+    return ownsLifetime(await ownedProductIds(iap));
   } catch {
     return false;
   }
+}
+
+/** Open the paywall. `placement` is logged to analytics. Resolves with the Pro status once it closes. */
+export async function showPaywall(placement: import('./analytics').PaywallPlacement = 'unknown'): Promise<boolean> {
+  const { showPaywallModal } = await import('./PaywallHost');
+  try {
+    await showPaywallModal(placement);
+  } catch {
+    /* ignore */
+  }
+  return refreshEntitlements();
 }

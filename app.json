@@ -2,7 +2,7 @@
   "expo": {
     "name": "45 Days Abs Challenge",
     "slug": "abs-challenge-45",
-    "version": "1.0.0",
+    "version": "1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -16,8 +16,11 @@
         "NSPrivacyAccessedAPITypes": []
       },
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSUserNotificationsUsageDescription": "Training reminders and daily tips for your 45-day plan."
+      },
+      "buildNumber": "6",
+      "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
       "adaptiveIcon": {
@@ -38,11 +41,52 @@
           "disableLocation": true
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
+      "expo-iap",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ],
+      "@react-native-firebase/app",
+      [
+        "@react-native-firebase/analytics",
+        {
+          "ios": {
+            "withoutAdIdSupport": true
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
-        "projectId": "39a19fc6-2a0f-4fa8-abba-0c4ca5792f4b"
+        "projectId": "39a19fc6-2a0f-4fa8-abba-0c4ca5792f4b",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "OneSignalNotificationServiceExtension",
+                  "bundleIdentifier": "com.momentum.abs45.OneSignalNotificationServiceExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.momentum.abs45.onesignal"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
       },
       "oneSignalAppId": "808a7f43-3549-44f2-bb33-901030db1942"
     },

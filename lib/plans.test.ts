@@ -10,7 +10,6 @@ import {
   onboardingFlagsBeforeRefresh,
   phaseTrialDays,
   storeTrialDays,
-  packageMatchesPlan,
   planDetail,
   purchaseDisclosure,
   resolveTrialDays,
@@ -21,8 +20,8 @@ test('catalog has four plans with the locked fallback prices', () => {
   assert.deepEqual(
     PLANS.map((plan) => [plan.kind, plan.fallbackPrice, plan.fallbackTrialDays]),
     [
-      ['weekly', '$2.99', 7],
-      ['monthly', '$5.99', 7],
+      ['weekly', '$2.99', 0],
+      ['monthly', '$5.99', 0],
       ['yearly', '$29.99', 7],
       ['lifetime', '$39.99', 0],
     ],
@@ -38,15 +37,15 @@ test('catalog has four plans with the locked fallback prices', () => {
   );
 });
 
-test('fallback display copy uses a 7-day trial on subscriptions and not on lifetime', () => {
+test('fallback display copy: 7-day trial on yearly only', () => {
   const shown = PLANS.map((def) => toDisplayPlan(def, null, false, null, null));
-  assert.equal(planDetail(shown[0]), '7-day free trial, then $2.99/week. Auto-renews until cancelled.');
-  assert.equal(planDetail(shown[1]), '7-day free trial, then $5.99/month. Auto-renews until cancelled.');
+  assert.equal(planDetail(shown[0]), '$2.99/week. Auto-renews until cancelled. No free trial.');
+  assert.equal(planDetail(shown[1]), '$5.99/month. Auto-renews until cancelled. No free trial.');
   assert.equal(planDetail(shown[2]), '7-day free trial, then $29.99/year. Auto-renews until cancelled.');
   assert.equal(planDetail(shown[3]), '$39.99 one-time. No subscription and no free trial.');
   assert.equal(ctaLabel(shown[2]), 'Start 7-day free trial');
   assert.equal(ctaLabel(shown[3]), 'Continue for $39.99');
-  assert.match(purchaseSummary(shown[0]), /7-day free trial, then \$2\.99 per 1 week/);
+  assert.match(purchaseSummary(shown[0]), /\$2\.99 per 1 week\. No free trial/);
   assert.match(purchaseSummary(shown[0]), /at least 24 hours/);
   assert.match(purchaseSummary(shown[3]), /does not auto-renew/);
 });
@@ -132,15 +131,6 @@ test('onboarding marks the paywall pending before a store refresh for non-Pro us
   assert.deepEqual(onboardingFlagsBeforeRefresh(true), { onboarding: 'yes', paywallPending: false });
 });
 
-test('packages map by product id, RevenueCat package id, and package type', () => {
-  const weekly = PLANS[0];
-  const yearly = PLANS[2];
-  assert.equal(packageMatchesPlan(weekly, 'custom', 'com.momentum.abs45.weekly', 'UNKNOWN'), true);
-  assert.equal(packageMatchesPlan(weekly, '$rc_weekly', 'other.weekly', null), true);
-  assert.equal(packageMatchesPlan(yearly, 'annual', 'other.yearly', null), true);
-  assert.equal(packageMatchesPlan(yearly, '$rc_annual', 'other', 'MONTHLY'), true);
-  assert.equal(packageMatchesPlan(weekly, 'monthly', 'other.monthly', 'MONTHLY'), false);
-});
 
 test('paywall follows onboarding for non-Pro users and is skipped for Pro', () => {
   assert.equal(nextPhase({ onboardingDone: false, paywallPending: false, isPro: false }), 'onboarding');

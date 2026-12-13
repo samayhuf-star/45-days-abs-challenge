@@ -1,32 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, Text, View } from 'react-native';
-import RevenueCatUI from 'react-native-purchases-ui';
-import type { PurchasesOffering } from 'react-native-purchases';
+import { Modal } from 'react-native';
+import Paywall from '../screens/Paywall';
+import { trackPaywallDismissed, trackPaywallShown, type PaywallPlacement } from './analytics';
+import { setAdContext } from './ads/fullscreen';
+import { refreshEntitlements } from './purchases';
 
 /**
- * RevenueCat's own paywall shown in a full-screen modal, with a small close X that
- * appears after CLOSE_DELAY_MS so the offer can be read first.
+ * Full-screen paywall modal. The close X is part of the first frame (no delay).
  * showPaywallModal() resolves when the paywall closes (purchase, restore or close).
  */
-export const CLOSE_DELAY_MS = 3000;
-
-type Request = { offering?: PurchasesOffering; resolve: () => void };
+type Request = { placement: PaywallPlacement; resolve: () => void };
 let listener: ((r: Request | null) => void) | null = null;
 let pending: Request | null = null;
 
-export function showPaywallModal(offering?: PurchasesOffering): Promise<void> {
+const colors = { bg: '#0A0E17', card: '#1E293B', text: '#F1F5F9', sub: '#94A3B8', border: '#334155', accent: '#3B82F6', isDark: true };
+
+export function showPaywallModal(placement: PaywallPlacement = 'unknown'): Promise<void> {
   return new Promise((resolve) => {
-    const req = { offering, resolve };
+    const req = { placement, resolve };
     if (listener) listener(req);
-    else {
-      pending = req;
-    }
+    else pending = req;
   });
 }
 
 export function PaywallHost() {
   const [req, setReq] = useState<Request | null>(null);
-  const [showClose, setShowClose] = useState(false);
+  const [isPro, setIsPro] = useState(false);
 
   useEffect(() => {
     listener = setReq;
@@ -41,41 +40,23 @@ export function PaywallHost() {
 
   useEffect(() => {
     if (!req) return;
-    setShowClose(false);
-    const t = setTimeout(() => setShowClose(true), CLOSE_DELAY_MS);
-    return () => clearTimeout(t);
+    setAdContext({ paywallVisible: true });
+    trackPaywallShown(req.placement);
+    refreshEntitlements().then(setIsPro);
   }, [req]);
 
   const close = () => {
     const r = req;
+    if (!r) return;
     setReq(null);
-    r?.resolve();
+    setAdContext({ paywallVisible: false });
+    trackPaywallDismissed(r.placement);
+    r.resolve();
   };
 
   return (
-    <Modal visible={!!req} animationType="slide" presentationStyle="fullScreen" onRequestClose={showClose ? close : undefined}>
-      <View style={{ flex: 1 }}>
-        {req ? (
-          <RevenueCatUI.Paywall
-            options={{ offering: req.offering ?? null, displayCloseButton: false }}
-            onPurchaseCompleted={close}
-            onRestoreCompleted={close}
-            onDismiss={close}
-          />
-        ) : null}
-        {showClose ? (
-          <Pressable
-            onPress={close}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            hitSlop={14}
-            testID="close-paywall"
-            style={{ position: 'absolute', top: 56, right: 18, width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>✕</Text>
-          </Pressable>
-        ) : null}
-      </View>
+    <Modal visible={!!req} animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
+      {req ? <Paywall colors={colors} isPro={isPro} onClose={close} onProChange={setIsPro} /> : null}
     </Modal>
   );
 }
