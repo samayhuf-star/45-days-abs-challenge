@@ -112,17 +112,18 @@ export default function Paywall({ colors, isPro, onClose, onProChange }: Props) 
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel="Close"
+          testID="close-paywall"
           onPress={onClose}
           style={styles.close}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Text style={[styles.closeText, { color: colors.accent }]}>Close</Text>
+          <Text style={[styles.closeText, { color: colors.text }]}>✕</Text>
         </TouchableOpacity>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={[styles.title, { color: colors.text }]}>45 Days Abs Challenge Pro</Text>
         <Text style={[styles.subtitle, { color: colors.sub }]}>
-          Form videos for every exercise. The 45-day plan, streak, and rest timer stay available without Pro.
+          Form videos for every exercise and no ads. The 45-day plan, streak, and rest timer stay available without Pro.
         </Text>
         {isPro ? (
           <Text style={[styles.active, { color: colors.accent }]}>Pro is already active on this {storeName}.</Text>
@@ -200,7 +201,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   topBar: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12, paddingTop: 4 },
   close: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  closeText: { fontSize: 17, fontWeight: '700' },
+  closeText: { fontSize: 22, fontWeight: '700' },
   content: { paddingHorizontal: 20, paddingBottom: 16 },
   title: { fontSize: 28, fontWeight: '800', textAlign: 'center', marginTop: 4 },
   subtitle: { fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 8, marginBottom: 16 },

@@ -1,5 +1,5 @@
 // Pricing and paywall copy. No native imports so this stays testable.
-// Live store prices replace the USD fallbacks when RevenueCat returns them.
+// Live store prices replace the USD fallbacks when StoreKit returns them.
 
 export type PlanKind = 'weekly' | 'monthly' | 'yearly' | 'lifetime';
 export type PlanPeriod = 'week' | 'month' | 'year';
@@ -13,8 +13,6 @@ export type PlanDef = {
   lengthLabel: string;
   fallbackPrice: string;
   fallbackTrialDays: number;
-  /** RevenueCat package identifiers this plan maps to. */
-  packageIds: string[];
 };
 
 export const BUNDLE_ID = 'com.momentum.abs45';
@@ -35,8 +33,7 @@ export const PLANS: PlanDef[] = [
     period: 'week',
     lengthLabel: '1 week',
     fallbackPrice: '$2.99',
-    fallbackTrialDays: 7,
-    packageIds: ['$rc_weekly', 'weekly'],
+    fallbackTrialDays: 0,
   },
   {
     kind: 'monthly',
@@ -45,8 +42,7 @@ export const PLANS: PlanDef[] = [
     period: 'month',
     lengthLabel: '1 month',
     fallbackPrice: '$5.99',
-    fallbackTrialDays: 7,
-    packageIds: ['$rc_monthly', 'monthly'],
+    fallbackTrialDays: 0,
   },
   {
     kind: 'yearly',
@@ -56,7 +52,6 @@ export const PLANS: PlanDef[] = [
     lengthLabel: '1 year',
     fallbackPrice: '$29.99',
     fallbackTrialDays: 7,
-    packageIds: ['$rc_annual', '$rc_yearly', 'yearly', 'annual'],
   },
   {
     kind: 'lifetime',
@@ -66,16 +61,8 @@ export const PLANS: PlanDef[] = [
     lengthLabel: 'one-time',
     fallbackPrice: '$39.99',
     fallbackTrialDays: 0,
-    packageIds: ['$rc_lifetime', 'lifetime'],
   },
 ];
-
-const PACKAGE_KIND: Record<string, PlanKind> = {
-  WEEKLY: 'weekly',
-  MONTHLY: 'monthly',
-  ANNUAL: 'yearly',
-  LIFETIME: 'lifetime',
-};
 
 export type TrialEligibility = 'unknown' | 'eligible' | 'ineligible' | 'none';
 
@@ -193,19 +180,6 @@ export function toDisplayPlan(
       eligibility,
     }),
   };
-}
-
-export function packageMatchesPlan(
-  def: PlanDef,
-  packageId: string,
-  productId: string,
-  packageType?: string | null,
-): boolean {
-  if (productId === def.productId) return true;
-  const pkg = packageId.trim().toLowerCase();
-  if (def.packageIds.some((id) => id.toLowerCase() === pkg)) return true;
-  if (packageType && PACKAGE_KIND[packageType] === def.kind) return true;
-  return false;
 }
 
 export function trialPhrase(days: number): string | null {

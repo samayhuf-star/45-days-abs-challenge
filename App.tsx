@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
+  AppState,
   StyleSheet,
   Text,
   View,
@@ -14,17 +15,35 @@ import {
   Easing,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Video, ResizeMode } from 'expo-av';
-import { ONBOARDING_DONE_KEY, PAYWALL_PENDING_KEY, nextPhase, onboardingFlagsBeforeRefresh, type AppPhase } from './lib/plans';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { ONBOARDING_ANSWERS_KEY, ONBOARDING_DONE_KEY, PAYWALL_PENDING_KEY, nextPhase, onboardingFlagsBeforeRefresh, type AppPhase } from './lib/plans';
 import { initOneSignal } from './lib/onesignal';
-import { onEntitlementChange, refreshEntitlements } from './lib/purchases';
+import { onEntitlementChange, refreshEntitlements, showPaywall, initIAP } from './lib/purchases';
+import { initAds } from './lib/ads/init';
+import { loadAdRemoteConfig } from './lib/ads/remoteConfig';
+import { loadAdSessionState, markAdSessionCompleted } from './lib/ads/session';
+import { setAdContext } from './lib/ads/fullscreen';
+import { maybeShowInterstitial, preloadInterstitial } from './lib/ads/interstitial';
+import { maybeShowAppOpen, preloadAppOpen } from './lib/ads/appOpen';
+import { rewardedOfferAvailable, showRewardedAd } from './lib/ads/rewarded';
+import { grantRewardUnlock, useRewardUnlock } from './lib/ads/rewardUnlock';
+import { AdBanner } from './lib/ads/AdBanner';
+import { NativeAdCard } from './lib/ads/NativeAdCard';
+import { initAnalytics, trackOnboardingComplete, trackOnboardingStart, type PaywallPlacement } from './lib/analytics';
+import { rescheduleDaily } from './lib/notifications';
+import { dayKey, shouldShowDailyPaywall, shouldShowKeyActionPaywall } from './lib/paywallTriggers';
 import Onboarding from './screens/Onboarding';
-import Paywall from './screens/Paywall';
+import Settings from './screens/Settings';
+import { PaywallHost } from './lib/PaywallHost';
+import { personalize, type Answers } from './lib/personalize';
 
 const { width } = Dimensions.get('window');
 const TOTAL_DAYS = 45;
 const STORAGE_KEY = '@abs_challenge_progress_v3';
 const THEME_KEY = '@abs_challenge_theme';
+const PAYWALL_DAY_KEY = '@abs_challenge_paywall_day';
+const KEY_ACTIONS_KEY = '@abs_challenge_key_actions';
+const PAYWALL_ACTION_KEY = '@abs_challenge_paywall_action';
 
 const PHASES = [
   { name: 'Foundation', days: '1–10', focus: 'Form & Activation', color: '#3B82F6', start: 1, end: 10 },
@@ -131,13 +150,25 @@ function estimateSets(exercises: string[]): number {
   }, 0);
 }
 
+function FormVideo({ source }: { source: any }) {
+  const player = useVideoPlayer(source, (p) => {
+    p.loop = true;
+    p.play();
+  });
+  return <VideoView player={player} style={{ width: '100%', aspectRatio: 1 }} nativeControls contentFit="contain" />;
+}
+
 export default function App() {
   const [currentDay, setCurrentDay] = useState(1);
   const [completedDays, setCompletedDays] = useState<number[]>([]);
   const [streak, setStreak] = useState(0);
   const [screen, setScreen] = useState<'boot' | AppPhase>('boot');
-  const [showPaywall, setShowPaywall] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [answers, setAnswers] = useState<Answers>({});
   const [isPro, setIsPro] = useState(false);
+  const openPaywall = async (placement: PaywallPlacement = 'unknown') => setIsPro(await showPaywall(placement));
+  const rewardUnlocked = useRewardUnlock('form_videos');
+  const canWatchForm = isPro || rewardUnlocked;
   const [restSeconds, setRestSeconds] = useState(0);
   const [restActive, setRestActive] = useState(false);
   const [activeVideo, setActiveVideo] = useState<any>(null);
@@ -149,11 +180,14 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     initOneSignal();
+    initAnalytics();
+    loadAdRemoteConfig();
+    void initIAP();
     const unsubscribe = onEntitlementChange((pro) => {
       if (alive) setIsPro(pro);
     });
     (async () => {
-      await Promise.all([loadProgress(), loadTheme()]);
+      await Promise.all([loadProgress(), loadTheme(), loadAnswers()]);
       const [onboarding, pending, pro] = await Promise.all([
         AsyncStorage.getItem(ONBOARDING_DONE_KEY),
         AsyncStorage.getItem(PAYWALL_PENDING_KEY),
@@ -161,6 +195,10 @@ export default function App() {
       ]);
       if (!alive) return;
       setIsPro(pro);
+      await loadAdSessionState();
+      setAdContext({ entitled: pro });
+      if (onboarding !== 'yes') trackOnboardingStart();
+      else initAds(); // ATT + UMP consent run before any ad request
       const next = nextPhase({
         onboardingDone: onboarding === 'yes',
         paywallPending: pending === 'yes',
@@ -169,6 +207,12 @@ export default function App() {
       if (pro) await AsyncStorage.removeItem(PAYWALL_PENDING_KEY).catch(() => {});
       if (!alive) return;
       setScreen(next);
+      if (next === 'main') {
+        setAdContext({ onboarding: false });
+        void rescheduleDaily();
+        void maybeDailyPaywall(pro);
+        if (!pro) { preloadInterstitial(false); preloadAppOpen(false); void maybeShowAppOpen(); }
+      }
     })();
     return () => {
       alive = false;
@@ -176,6 +220,37 @@ export default function App() {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
+
+  // Keep the ad gate in sync with the subscription, and show the app-open ad on return from background.
+  useEffect(() => {
+    setAdContext({ entitled: isPro });
+    if (isPro) return;
+    preloadInterstitial(false);
+    preloadAppOpen(false);
+  }, [isPro]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') void markAdSessionCompleted();
+      if (state === 'active' && screen === 'main') void maybeShowAppOpen();
+    });
+    return () => sub.remove();
+  }, [screen]);
+
+  // Paywall moment: first open of each day (free users, never on the day onboarding finishes).
+  const maybeDailyPaywall = async (pro: boolean) => {
+    const last = await AsyncStorage.getItem(PAYWALL_DAY_KEY).catch(() => null);
+    if (!shouldShowDailyPaywall({ isPro: pro, lastShownDay: last, now: new Date(), onboardingJustFinished: false })) return;
+    await AsyncStorage.setItem(PAYWALL_DAY_KEY, dayKey(new Date())).catch(() => {});
+    await openPaywall('daily_open');
+  };
+
+  const loadAnswers = async () => {
+    try {
+      const raw = await AsyncStorage.getItem(ONBOARDING_ANSWERS_KEY);
+      if (raw) setAnswers(JSON.parse(raw));
+    } catch {}
+  };
 
   const loadTheme = async () => {
     try {
@@ -206,7 +281,21 @@ export default function App() {
     }
   };
 
+  // Paywall right after onboarding; closing it opens the free plan.
+  useEffect(() => {
+    if (screen !== 'paywall') return;
+    (async () => {
+      await AsyncStorage.setItem(PAYWALL_DAY_KEY, dayKey(new Date())).catch(() => {});
+      await openPaywall('post_onboarding');
+      await closePaywall();
+    })();
+  }, [screen]);
+
   const finishOnboarding = async () => {
+    await loadAnswers();
+    trackOnboardingComplete();
+    initAds(); // first ad-SDK start: ATT + UMP consent, after onboarding. No ads are shown in session 1's onboarding.
+    void rescheduleDaily();
     // Persist the paywall flag before the store call. A kill during refresh must not skip it.
     const flags = onboardingFlagsBeforeRefresh(isPro);
     const pairs: [string, string][] = [[ONBOARDING_DONE_KEY, flags.onboarding]];
@@ -224,7 +313,7 @@ export default function App() {
 
   const closePaywall = async () => {
     await AsyncStorage.removeItem(PAYWALL_PENDING_KEY);
-    setShowPaywall(false);
+    setAdContext({ onboarding: false });
     setScreen('main');
   };
 
@@ -285,7 +374,44 @@ export default function App() {
     const msg = currentDay === TOTAL_DAYS
       ? 'Challenge complete! You finished all 45 days. 🎉'
       : `Day ${currentDay} complete. Keep the streak going! 🔥`;
-    Alert.alert('Great job!', msg);
+    Alert.alert('Great job!', msg, [{ text: 'OK', onPress: () => void afterKeyAction() }]);
+  };
+
+  // Key action = a completed workout. Every 3rd one shows the paywall, otherwise an interstitial may run.
+  const afterKeyAction = async () => {
+    if (isPro) return;
+    const n = (Number(await AsyncStorage.getItem(KEY_ACTIONS_KEY).catch(() => '0')) || 0) + 1;
+    await AsyncStorage.setItem(KEY_ACTIONS_KEY, String(n)).catch(() => {});
+    const lastAt = Number(await AsyncStorage.getItem(PAYWALL_ACTION_KEY).catch(() => '0')) || 0;
+    if (shouldShowKeyActionPaywall({ isPro, keyActions: n, lastShownAtAction: lastAt })) {
+      await AsyncStorage.setItem(PAYWALL_ACTION_KEY, String(n)).catch(() => {});
+      await openPaywall('key_actions');
+      return;
+    }
+    await maybeShowInterstitial(false);
+  };
+
+  // Free users can opt in to a rewarded ad that unlocks Form videos (a Pro feature) for 24 hours.
+  const lockedFormTapped = () => {
+    const canReward = rewardedOfferAvailable(isPro);
+    Alert.alert(
+      'Form videos are Pro',
+      canReward ? 'Go Pro, or watch a short ad to unlock Form videos for 24 hours.' : 'Go Pro to watch form videos.',
+      [
+        { text: 'Go Pro', onPress: () => void openPaywall('pro_feature') },
+        ...(canReward
+          ? [{
+              text: 'Watch ad (24h unlock)',
+              onPress: async () => {
+                const r = await showRewardedAd(isPro);
+                if (r === 'earned') await grantRewardUnlock('form_videos');
+                else Alert.alert('No reward', r === 'dismissed' ? 'Watch the whole ad to unlock Form videos.' : 'No ad is available right now. Try again later.');
+              },
+            }]
+          : []),
+        { text: 'Cancel', style: 'cancel' as const },
+      ],
+    );
   };
 
   const resetProgress = () => {
@@ -329,7 +455,15 @@ export default function App() {
 
   const theme = { ...colors, accent, isDark };
 
-  if (screen === 'boot') {
+  return (
+    <>
+      {renderScreen()}
+      <PaywallHost />
+    </>
+  );
+
+  function renderScreen() {
+  if (screen === 'boot' || screen === 'paywall') {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
         <Text style={[styles.loadingText, { color: colors.text }]}>Loading...</Text>
@@ -341,10 +475,8 @@ export default function App() {
     return <Onboarding colors={theme} onDone={finishOnboarding} />;
   }
 
-  if (screen === 'paywall' || showPaywall) {
-    return (
-      <Paywall colors={theme} isPro={isPro} onClose={closePaywall} onProChange={setIsPro} />
-    );
+  if (showSettings) {
+    return <Settings colors={theme} isPro={isPro} onProChange={setIsPro} onBack={() => setShowSettings(false)} />;
   }
 
   return (
@@ -354,12 +486,12 @@ export default function App() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.headerTitle, { color: colors.text }]}>45 Days Abs Challenge</Text>
-            <Text style={[styles.headerSubtitle, { color: colors.sub }]}>Practical. Progressive. Sustainable.</Text>
+            <Text style={[styles.headerSubtitle, { color: colors.sub }]}>{answers.name ? `${answers.name}, ${answers.goal ? answers.goal.toLowerCase() : 'day by day'}` : 'Practical. Progressive. Sustainable.'}</Text>
           </View>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={isPro ? 'Pro is active' : 'View Pro plans'}
-            onPress={() => setShowPaywall(true)}
+            onPress={() => (isPro ? setShowSettings(true) : openPaywall('pro_feature'))}
             style={styles.proButton}
           >
             <Text style={[styles.proButtonText, { color: accent }]}>{isPro ? 'PRO' : 'Go Pro'}</Text>
@@ -473,28 +605,28 @@ export default function App() {
           <Text style={[styles.workoutMeta, { color: colors.sub }]}>⏱ {todayWorkout.duration}  •  Rest {todayWorkout.rest}</Text>
           {todayWorkout.notes ? <Text style={[styles.workoutNotes, { color: '#F59E0B' }]}>{todayWorkout.notes}</Text> : null}
 
-          {todayWorkout.exercises.map((ex, i) => {
+          {personalize(todayWorkout.exercises, answers).map((ex, i) => {
             const videoSource = getVideoUrl(ex);
             return (
               <View key={i} style={[styles.exerciseCard, { backgroundColor: isDark ? '#0F172A' : '#F1F5F9', borderColor: colors.border }]}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.exerciseTitle, { color: colors.text }]}>{ex}</Text>
                   <Text style={[styles.exerciseSub, { color: colors.sub }]}>
-                    {isPro ? 'Tap to watch form' : 'Form video is part of Pro'}
+                    {canWatchForm ? 'Tap to watch form' : 'Form video is part of Pro'}
                   </Text>
                 </View>
                 {videoSource && (
                   <TouchableOpacity
-                    style={[styles.watchBtn, { backgroundColor: isPro ? accent : 'transparent', borderWidth: isPro ? 0 : 1, borderColor: accent }]}
+                    style={[styles.watchBtn, { backgroundColor: canWatchForm ? accent : 'transparent', borderWidth: canWatchForm ? 0 : 1, borderColor: accent }]}
                     onPress={() => {
-                      if (!isPro) {
-                        setShowPaywall(true);
+                      if (!canWatchForm) {
+                        lockedFormTapped();
                         return;
                       }
                       setActiveVideo(videoSource);
                     }}
                   >
-                    <Text style={[styles.watchBtnText, !isPro && { color: accent }]}>{isPro ? '▶ Form' : 'Pro'}</Text>
+                    <Text style={[styles.watchBtnText, !canWatchForm && { color: accent }]}>{canWatchForm ? '▶ Form' : 'Pro'}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -568,20 +700,20 @@ export default function App() {
           </Text>
         </View>
 
+        <NativeAdCard entitled={isPro} historyCount={completedDays.length} />
+
         <TouchableOpacity style={styles.resetButton} onPress={resetProgress}>
           <Text style={[styles.resetButtonText, { color: colors.sub }]}>Reset Progress</Text>
         </TouchableOpacity>
       </ScrollView>
 
+      <AdBanner entitled={isPro} />
+
       {activeVideo && (
         <View style={styles.videoModal}>
-          <Video
-            source={activeVideo}
-            style={styles.video}
-            useNativeControls
-            resizeMode={ResizeMode.CONTAIN}
-            shouldPlay
-          />
+          <View style={styles.video}>
+            <FormVideo source={activeVideo} />
+          </View>
           <TouchableOpacity style={[styles.closeVideo, { backgroundColor: accent }]} onPress={() => setActiveVideo(null)}>
             <Text style={styles.closeVideoText}>Close</Text>
           </TouchableOpacity>
@@ -589,6 +721,7 @@ export default function App() {
       )}
     </SafeAreaView>
   );
+}
 }
 
 const styles = StyleSheet.create({
