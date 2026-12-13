@@ -23,6 +23,9 @@
       },
       "env": {
         "EXPO_PUBLIC_ONESIGNAL_APP_ID": "808a7f43-3549-44f2-bb33-901030db1942"
+      },
+      "ios": {
+        "credentialsSource": "local"
       }
     }
   },
@@ -30,7 +33,9 @@
     "production": {
       "ios": {
         "ascAppId": "6834676005",
-        "appleTeamId": "PGLT2QZX88"
+        "ascApiKeyPath": "/home/box/secure/AuthKey_J3D4J5AY2Z.p8",
+        "ascApiKeyIssuerId": "c0c1fcaf-fffc-4623-ab2f-5e2c41779bf5",
+        "ascApiKeyId": "J3D4J5AY2Z"
       }
     }
   }

@@ -13,11 +13,47 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.momentum.abs45",
       "privacyManifests": {
-        "NSPrivacyAccessedAPITypes": []
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "E174.1"
+            ]
+          }
+        ],
+        "NSPrivacyTracking": true,
+        "NSPrivacyTrackingDomains": [
+          "googleads.g.doubleclick.net",
+          "pagead2.googlesyndication.com"
+        ]
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSUserNotificationsUsageDescription": "Training reminders and daily tips for your 45-day plan."
+        "NSUserNotificationsUsageDescription": "Training reminders and daily tips for your 45-day plan.",
+        "NSLocationWhenInUseUsageDescription": "45 Days Abs does not track your location. Approximate location may be used by our ads and notification partners to show more relevant content.",
+        "NSPhotoLibraryUsageDescription": "45 Days Abs needs photo library access only when you choose to pick or save an image.",
+        "NSPhotoLibraryAddUsageDescription": "45 Days Abs needs permission to save images to your photo library when you choose to.",
+        "NSCameraUsageDescription": "45 Days Abs uses the camera only when you choose to take a photo or scan.",
+        "NSMicrophoneUsageDescription": "45 Days Abs uses the microphone only when you choose a feature that records audio.",
+        "NSUserTrackingUsageDescription": "Your data is used to show you more relevant ads and keep 45 Days Abs free. You can change this any time in Settings."
       },
       "buildNumber": "6",
       "googleServicesFile": "./GoogleService-Info.plist"
@@ -69,7 +105,6 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "39a19fc6-2a0f-4fa8-abba-0c4ca5792f4b",
         "build": {
           "experimental": {
             "ios": {
@@ -82,14 +117,33 @@
                       "group.com.momentum.abs45.onesignal"
                     ]
                   }
+                },
+                {
+                  "targetName": "OneSignalNotificationServiceExtension",
+                  "bundleIdentifier": "com.momentum.abs45.OneSignalNotificationServiceExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.momentum.abs45.onesignal"
+                    ]
+                  }
+                },
+                {
+                  "targetName": "OneSignalNotificationServiceExtension",
+                  "bundleIdentifier": "com.momentum.abs45.OneSignalNotificationServiceExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.momentum.abs45.onesignal"
+                    ]
+                  }
                 }
               ]
             }
           }
-        }
+        },
+        "projectId": "e9b0bba9-cfee-440c-909d-da6490e09616"
       },
       "oneSignalAppId": "808a7f43-3549-44f2-bb33-901030db1942"
     },
-    "owner": "krosz"
+    "owner": "kroszsupport"
   }
 }
