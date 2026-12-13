@@ -101,7 +101,8 @@
             "withoutAdIdSupport": true
           }
         }
-      ]
+      ],
+      "./plugins/withNoAppGroups"
     ],
     "extra": {
       "eas": {
@@ -112,29 +113,7 @@
                 {
                   "targetName": "OneSignalNotificationServiceExtension",
                   "bundleIdentifier": "com.momentum.abs45.OneSignalNotificationServiceExtension",
-                  "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.com.momentum.abs45.onesignal"
-                    ]
-                  }
-                },
-                {
-                  "targetName": "OneSignalNotificationServiceExtension",
-                  "bundleIdentifier": "com.momentum.abs45.OneSignalNotificationServiceExtension",
-                  "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.com.momentum.abs45.onesignal"
-                    ]
-                  }
-                },
-                {
-                  "targetName": "OneSignalNotificationServiceExtension",
-                  "bundleIdentifier": "com.momentum.abs45.OneSignalNotificationServiceExtension",
-                  "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.com.momentum.abs45.onesignal"
-                    ]
-                  }
+                  "entitlements": {}
                 }
               ]
             }
