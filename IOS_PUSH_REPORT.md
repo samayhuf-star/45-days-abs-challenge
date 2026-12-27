@@ -15,7 +15,7 @@
 `com.momentum.abs45.weekly` ($2.99), `.monthly` ($5.99), `.yearly` ($29.99, 7-day intro offer), `.lifetime` ($39.99, non-consumable). Fallback trial display is 7 days on yearly only (weekly/monthly 0); with live products the trial shown comes from the StoreKit intro offer, so set the intro offer on yearly only in App Store Connect. The optional app-side lifetime trial was not implemented.
 
 ## AdMob TEST IDs
-`admob.config.js`: real Android IDs are in place. There is no iOS app in AdMob yet, so iOS unit IDs are empty and release builds do not start the ads SDK on iOS until a real `iosAppId` is added. Google test ads appear in development builds only.
+`admob.config.js` holds real IDs for iOS and Android (no Android native unit). Google test ads appear in development builds only.
 
 ## Tests
 - `npx tsc --noEmit`: passes.
