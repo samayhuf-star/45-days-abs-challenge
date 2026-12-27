@@ -59,14 +59,15 @@ export function AdBanner({ entitled }: Props) {
     return () => sub.remove();
   }, [mod, show]);
 
-  if (!show || !mod) return null;
+  const unitId = bannerUnitId();
+  if (!show || !mod || !unitId) return null;
 
   const { BannerAd, BannerAdSize } = mod;
   return (
     <View style={styles.wrap} pointerEvents="box-none">
       <BannerAd
         ref={bannerRef}
-        unitId={bannerUnitId()}
+        unitId={unitId}
         size={BannerAdSize.LARGE_ANCHORED_ADAPTIVE_BANNER}
         requestOptions={{
           requestNonPersonalizedAdsOnly: preferNonPersonalizedAds(),

@@ -1,12 +1,15 @@
 import { Platform } from 'react-native';
+import { hasRealAdMobApp } from './config';
 
 let started = false;
 let ready = false;
+let settled = false;
 let nonPersonalized = true;
 const waiters: ((ok: boolean) => void)[] = [];
 
 function notifyReady(ok: boolean): void {
   ready = ok;
+  settled = true;
   while (waiters.length) waiters.shift()?.(ok);
 }
 
@@ -17,7 +20,7 @@ export function areAdsReady(): boolean {
 
 export function waitForAdsReady(): Promise<boolean> {
   if (ready) return Promise.resolve(true);
-  if (Platform.OS === 'web') return Promise.resolve(false);
+  if (settled || Platform.OS === 'web') return Promise.resolve(false);
   return new Promise((resolve) => waiters.push(resolve));
 }
 
@@ -34,6 +37,11 @@ export function preferNonPersonalizedAds(): boolean {
 export function initAds(): void {
   if (started || Platform.OS === 'web') return;
   started = true;
+  // Release builds must never run on Google's sample app ID.
+  if (!__DEV__ && !hasRealAdMobApp(Platform.OS)) {
+    notifyReady(false);
+    return;
+  }
   void (async () => {
     try {
       const ads = await import('react-native-google-mobile-ads');

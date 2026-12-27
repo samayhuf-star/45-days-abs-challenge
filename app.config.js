@@ -59,7 +59,7 @@ const ATT_USAGE =
 
 const has = (plugins, name) => plugins.some((p) => p === name || (Array.isArray(p) && p[0] === name));
 
-/** Adds AdMob (TEST ids from admob.config.js, SKAdNetworkItems) and ATT on top of app.json. */
+/** Adds AdMob (ids from admob.config.js, SKAdNetworkItems) and ATT on top of app.json. */
 module.exports = ({ config }) => {
   const plugins = [...(config.plugins || [])];
   if (!has(plugins, 'react-native-google-mobile-ads')) {

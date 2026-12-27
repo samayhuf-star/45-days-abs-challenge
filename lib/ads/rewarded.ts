@@ -25,6 +25,7 @@ export async function showRewardedAd(entitled: boolean): Promise<RewardResult> {
     const ok = await waitForAdsReady();
     if (!ok) return 'unavailable';
   }
+  if (!rewardedUnitId()) return 'unavailable';
   try {
     const { RewardedAd, RewardedAdEventType, AdEventType } = await import('react-native-google-mobile-ads');
     const a = RewardedAd.createForAdRequest(rewardedUnitId(), {

@@ -25,7 +25,7 @@ export function NativeAdCard({ entitled, historyCount }: { entitled: boolean; hi
     let loadedAd: NativeAdInstance | null = null;
     void (async () => {
       if (!areAdsReady()) await waitForAdsReady();
-      if (cancelled || !areAdsReady()) return;
+      if (cancelled || !areAdsReady() || !nativeUnitId()) return;
       try {
         const ads = await import('react-native-google-mobile-ads');
         const n = await ads.NativeAd.createForAdRequest(nativeUnitId(), {

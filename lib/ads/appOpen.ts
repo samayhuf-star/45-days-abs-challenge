@@ -18,6 +18,7 @@ async function preload(): Promise<void> {
     const ok = await waitForAdsReady();
     if (!ok) return;
   }
+  if (!appOpenUnitId()) return;
   loading = true;
   try {
     const { AppOpenAd, AdEventType } = await import('react-native-google-mobile-ads');
