@@ -27,12 +27,10 @@ See `store/listing.md` for copy and `store/assets-prompts.md` for icon/screensho
 ## Pro and reminders
 Subscriptions: Weekly $2.99, Monthly $5.99, Yearly $29.99, each with a 7-day free trial. Lifetime is $39.99 once. The paywall shows those prices until the store returns a localized price.
 
-Set these before a store build. `PENDING` or a blank OneSignal App ID skips push setup.
+Purchases use native StoreKit 2 through expo-iap (no third-party purchase service). Set this before a store build. `PENDING` or a blank OneSignal App ID skips push setup.
 
 ```bash
 EXPO_PUBLIC_ONESIGNAL_APP_ID=
-EXPO_PUBLIC_RC_IOS_KEY=
-EXPO_PUBLIC_RC_ANDROID_KEY=
 ```
 
 Product IDs: `com.momentum.abs45.weekly`, `.monthly`, `.yearly`, `.lifetime`.
